@@ -157,6 +157,12 @@ public final class AccountStore {
         return false;
     }
 
+    /** Removes the one device whose token hashes to {@code tokenHash} (signing out on that computer). */
+    public synchronized boolean removeDevice(String name, byte[] tokenHash) {
+        return find(name).map(a -> a.devices.removeIf(d -> MessageDigest.isEqual(B64D.decode(d.tokenHash), tokenHash)))
+                .orElse(false);
+    }
+
     public synchronized int forgetDevices(String name) {
         return find(name).map(a -> {
             int count = a.devices.size();

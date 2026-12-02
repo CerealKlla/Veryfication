@@ -37,10 +37,14 @@ public final class VeryficationCommands {
                                 .executes(ctx -> forget(ctx.getSource(), StringArgumentType.getString(ctx, "name"))))));
     }
 
+    /**
+     * The loaded accounts, whether or not the in-game login is on: Launchyr accounts exist on every
+     * dedicated server, so admins can manage them on an online-mode server too.
+     */
     private static VeryficationServer active(CommandSourceStack source) {
-        VeryficationServer state = VeryficationServer.get();
+        VeryficationServer state = VeryficationServer.loaded();
         if (state == null) {
-            source.sendFailure(Component.literal("Veryfication is inactive: this server uses Mojang authentication (online-mode=true)."));
+            source.sendFailure(Component.literal("Veryfication's accounts aren't loaded on this server (see the server log)."));
         }
         return state;
     }

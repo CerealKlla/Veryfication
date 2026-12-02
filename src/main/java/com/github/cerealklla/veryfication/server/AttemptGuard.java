@@ -4,17 +4,21 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Brute-force limit: {@link #MAX_FAILURES} wrong passwords (or bad device tokens) for one name, or
- * from one IP address, locks that name/address out for {@link #LOCK_MS}. In memory only -- a server
- * restart clears it, which is fine for its purpose. Each record also forgets itself once its lock
- * has passed, so nothing needs sweeping.
+ * Brute-force limit: {@link #MAX_FAILURES} failures for one name, or from one IP address, within
+ * {@link #LOCK_MS} locks that name/address out for {@link #LOCK_MS}. Failures older than that window
+ * no longer count (fixed 2026-12-02: they used to accumulate until a lock or a success, so old
+ * mistakes could lock someone out days later). In memory only -- a server restart clears it, which is
+ * fine for its purpose.
+ *
+ * <p>Also used as a plain rate limit (e.g. new Launchyr accounts per address) by calling
+ * {@link #fail} for each counted event.
  */
 public final class AttemptGuard {
 
     public static final int MAX_FAILURES = 5;
     public static final long LOCK_MS = 10L * 60 * 1000;
 
-    private record Record(int failures, long lockedUntil) {
+    private record Record(int failures, long windowStart, long lockedUntil) {
     }
 
     private final Map<String, Record> records = new ConcurrentHashMap<>();
@@ -36,7 +40,13 @@ public final class AttemptGuard {
 
     private long remaining(String key, long now) {
         Record record = records.get(key);
-        if (record == null || record.lockedUntil == 0) {
+        if (record == null) {
+            return 0;
+        }
+        if (record.lockedUntil == 0) {
+            if (now - record.windowStart >= LOCK_MS) {
+                records.remove(key);
+            }
             return 0;
         }
         if (record.lockedUntil <= now) {
@@ -48,8 +58,12 @@ public final class AttemptGuard {
 
     private int bump(String key, long now) {
         Record updated = records.compute(key, (k, old) -> {
-            int failures = (old == null || (old.lockedUntil != 0 && old.lockedUntil <= now)) ? 1 : old.failures + 1;
-            return new Record(failures, failures >= MAX_FAILURES ? now + LOCK_MS : 0);
+            boolean fresh = old == null
+                    || (old.lockedUntil != 0 && old.lockedUntil <= now)
+                    || (old.lockedUntil == 0 && now - old.windowStart >= LOCK_MS);
+            int failures = fresh ? 1 : old.failures + 1;
+            long windowStart = fresh ? now : old.windowStart;
+            return new Record(failures, windowStart, failures >= MAX_FAILURES ? now + LOCK_MS : 0);
         });
         return Math.max(0, MAX_FAILURES - updated.failures);
     }

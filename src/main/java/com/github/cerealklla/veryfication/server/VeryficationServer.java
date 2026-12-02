@@ -6,6 +6,8 @@ import java.util.concurrent.ScheduledExecutorService;
 
 import org.slf4j.Logger;
 
+import com.github.cerealklla.veryfication.launchyr.LaunchyrAccountService;
+import com.github.cerealklla.veryfication.launchyr.LaunchyrAccounts;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.server.MinecraftServer;
@@ -30,16 +32,31 @@ public final class VeryficationServer {
     public final MinecraftServer server;
     public final AccountStore accounts;
     public final ServerKeys keys;
-    public final AttemptGuard guard = new AttemptGuard();
+    public final AttemptGuard guard;
 
-    private VeryficationServer(MinecraftServer server, AccountStore accounts, ServerKeys keys) {
+    private VeryficationServer(MinecraftServer server, AccountStore accounts, ServerKeys keys, AttemptGuard guard) {
         this.server = server;
         this.accounts = accounts;
         this.keys = keys;
+        this.guard = guard;
     }
+
+    /** The Launchyr account service, on any dedicated server (see {@link LaunchyrAccountService}). */
+    private static LaunchyrAccountService launchyrService;
 
     public static VeryficationServer get() {
         return instance;
+    }
+
+    /** Accounts loaded on this server (any dedicated server), whether or not the in-game login is on. */
+    private static volatile VeryficationServer loaded;
+
+    /**
+     * The loaded accounts, also when the in-game login is off (online-mode=true): Launchyr accounts live
+     * here regardless, and admins still need to manage them. Null if not a dedicated server or loading failed.
+     */
+    public static VeryficationServer loaded() {
+        return loaded;
     }
 
     public static boolean shouldBeActive(MinecraftServer server) {
@@ -62,27 +79,48 @@ public final class VeryficationServer {
 
     private static synchronized void start(MinecraftServer server) {
         startedFor = server;
-        if (!shouldBeActive(server)) {
-            LOGGER.info("Veryfication inactive: the server uses Mojang authentication (online-mode=true).");
-            instance = null;
+        instance = null;
+        if (!server.isDedicatedServer()) {
             return;
         }
+        // Accounts, key and the Launchyr account service run on every dedicated server: Launchyr
+        // accounts are needed even where the in-game login is off (online-mode=true, decided 2026-12-02).
         Path dir = server.getServerDirectory().resolve("veryfication");
+        AccountStore accounts;
+        ServerKeys keys;
         try {
-            AccountStore accounts = AccountStore.load(dir.resolve("accounts.json"));
-            ServerKeys keys = ServerKeys.loadOrCreate(dir);
-            instance = new VeryficationServer(server, accounts, keys);
-            LOGGER.info("Veryfication active (online-mode=false): {} registered account(s).", accounts.all().size());
+            accounts = AccountStore.load(dir.resolve("accounts.json"));
+            keys = ServerKeys.loadOrCreate(dir);
         } catch (Exception e) {
-            // Failing open would let anyone in under any name, so refuse logins instead.
-            instance = null;
-            failed = true;
-            LOGGER.error("Veryfication couldn't load its data from {} -- all logins will be refused until fixed.", dir, e);
+            if (shouldBeActive(server)) {
+                // Failing open would let anyone in under any name, so refuse logins instead.
+                failed = true;
+                LOGGER.error("Veryfication couldn't load its data from {} -- all logins will be refused until fixed.", dir, e);
+            } else {
+                LOGGER.error("Veryfication couldn't load its data from {} -- Launchyr logins won't work.", dir, e);
+            }
+            return;
         }
+        VeryficationServer state = new VeryficationServer(server, accounts, keys, new AttemptGuard());
+        loaded = state;
+        launchyrService = LaunchyrAccountService.start(
+                new LaunchyrAccounts(accounts, keys, state.guard, state::saveQuietly),
+                LaunchyrAccountService.portFor(server.getPort()));
+        if (!shouldBeActive(server)) {
+            LOGGER.info("Veryfication in-game login inactive: the server uses Mojang authentication (online-mode=true).");
+            return;
+        }
+        instance = state;
+        LOGGER.info("Veryfication active (online-mode=false): {} registered account(s).", accounts.all().size());
     }
 
     public static synchronized void stop() {
+        if (launchyrService != null) {
+            launchyrService.stop();
+            launchyrService = null;
+        }
         instance = null;
+        loaded = null;
         failed = false;
         startedFor = null;
     }
