@@ -77,6 +77,11 @@ public final class RememberedServers {
         return entries.computeIfAbsent(address, a -> new Entry());
     }
 
+    /** Forgets one server's entry; true if there was one. */
+    public boolean remove(String address) {
+        return entries.remove(address) != null;
+    }
+
     public void save() {
         try {
             Files.createDirectories(file.getParent());

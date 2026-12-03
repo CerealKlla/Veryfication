@@ -26,3 +26,7 @@ all on a server that uses Mojang authentication.
     versionRange="${minecraft_version_range}"
     ordering="NONE"
     side="BOTH"
+
+# Makes ClientCommonPacketListenerImpl#serverData readable (see the file's own comment).
+[[accessTransformers]]
+file="META-INF/accesstransformer.cfg"

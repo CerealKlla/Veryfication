@@ -34,7 +34,56 @@ public final class VeryficationCommands {
                                 .executes(ctx -> reset(ctx.getSource(), StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("forget")
                         .then(Commands.argument("name", StringArgumentType.word())
-                                .executes(ctx -> forget(ctx.getSource(), StringArgumentType.getString(ctx, "name"))))));
+                                .executes(ctx -> forget(ctx.getSource(), StringArgumentType.getString(ctx, "name")))))
+                // Whitelist requests (design-document.md "Whitelist requests by Discord"); the Discord
+                // bot runs whitelist / block over RCON when the admin presses Accept / Deny.
+                .then(Commands.literal("whitelist")
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> whitelist(ctx.getSource(), StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("block")
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> block(ctx.getSource(), StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("unblock")
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> unblock(ctx.getSource(), StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("requests").executes(ctx -> requests(ctx.getSource()))));
+    }
+
+    private static int whitelist(CommandSourceStack source, String name) {
+        var outcome = com.github.cerealklla.veryfication.whitelist.WhitelistGate.approve(source.getServer(), name);
+        switch (outcome) {
+            case ADDED -> source.sendSuccess(() -> Component.literal("Whitelisted " + name + "."), true);
+            case ALREADY -> source.sendSuccess(() -> Component.literal(name + " is already whitelisted."), false);
+            case OTHER_CAPITALS -> source.sendFailure(Component.literal("A different capitalisation of " + name
+                    + " is already whitelisted. Capitals matter in offline mode -- use the exact name the player joins with."));
+            case BAD_NAME -> source.sendFailure(Component.literal("Names are 3-16 letters, numbers or _."));
+        }
+        return outcome == com.github.cerealklla.veryfication.whitelist.WhitelistGate.Outcome.ADDED
+                || outcome == com.github.cerealklla.veryfication.whitelist.WhitelistGate.Outcome.ALREADY ? 1 : 0;
+    }
+
+    private static int block(CommandSourceStack source, String name) {
+        boolean changed = com.github.cerealklla.veryfication.whitelist.WhitelistGate.block(source.getServer(), name);
+        source.sendSuccess(() -> Component.literal(changed ? "Blocked " + name + " from whitelist requests."
+                : name + " was already blocked."), true);
+        return 1;
+    }
+
+    private static int unblock(CommandSourceStack source, String name) {
+        boolean changed = com.github.cerealklla.veryfication.whitelist.WhitelistGate.unblock(source.getServer(), name);
+        source.sendSuccess(() -> Component.literal(changed ? "Unblocked " + name + "." : name + " wasn't blocked."), true);
+        return changed ? 1 : 0;
+    }
+
+    private static int requests(CommandSourceStack source) {
+        var store = com.github.cerealklla.veryfication.whitelist.WhitelistGate.requests(source.getServer());
+        var pending = store.allPending();
+        var blocked = store.allBlocked();
+        source.sendSuccess(() -> Component.literal(pending.size() + " waiting whitelist request(s), " + blocked.size() + " blocked name(s)"), false);
+        pending.forEach(r -> source.sendSuccess(() -> Component.literal("  waiting: " + r.name + " from " + r.address
+                + " since " + date(r.requestedAt)), false));
+        blocked.forEach(b -> source.sendSuccess(() -> Component.literal("  blocked: " + b.name + " since " + date(b.blockedAt)), false));
+        return pending.size();
     }
 
     /**

@@ -277,6 +277,13 @@ public final class LoginTask implements ICustomConfigurationTask {
         state.saveQuietly();
         cleanup();
         LOGGER.info("Veryfication: {} {}", name, how);
+        // Whitelist after the password, so every request comes from a real account (user's choice,
+        // design-document.md "Whitelist requests by Discord").
+        Component refusal = com.github.cerealklla.veryfication.whitelist.WhitelistGate.check(state.server, name, ipKey);
+        if (refusal != null) {
+            listener.disconnect(refusal);
+            return;
+        }
         listener.finishCurrentTask(TYPE);
     }
 

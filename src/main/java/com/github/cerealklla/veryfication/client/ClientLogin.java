@@ -1,5 +1,7 @@
 package com.github.cerealklla.veryfication.client;
 
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.security.PublicKey;
 import java.util.Base64;
 
@@ -12,7 +14,7 @@ import com.github.cerealklla.veryfication.net.RememberedLoginPayload;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
@@ -24,14 +26,41 @@ public final class ClientLogin {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
+    private static final String LEGACY_UNKNOWN = "unknown";
+
     private ClientLogin() {
+    }
+
+    /**
+     * The address the player is joining, as they typed it (e.g. "kyngdoms.game-server.cc"), used to
+     * file the pinned server key and saved login per server. {@code Minecraft#getCurrentServer()} can't
+     * be used: it reads the game-phase connection, which doesn't exist yet while this login runs in the
+     * configuration phase, so it was always null and every server shared one "unknown" entry (found
+     * 2026-12-02 as a false "server's identity changed" warning on Production after a Dev Server login).
+     * The configuration listener holds the server details instead (made readable by
+     * META-INF/accesstransformer.cfg); the connection's address is the fallback.
+     */
+    static String serverAddress(IPayloadContext context) {
+        if (context.listener() instanceof ClientCommonPacketListenerImpl listener && listener.serverData != null
+                && listener.serverData.ip != null && !listener.serverData.ip.isBlank()) {
+            return listener.serverData.ip;
+        }
+        SocketAddress remote = context.connection().getRemoteAddress();
+        if (remote instanceof InetSocketAddress inet) {
+            return inet.getHostString() + ":" + inet.getPort();
+        }
+        return String.valueOf(remote);
     }
 
     public static void onChallenge(ChallengePayload payload, IPayloadContext context) {
         Minecraft minecraft = Minecraft.getInstance();
-        ServerData server = minecraft.getCurrentServer();
-        String address = server != null ? server.ip : "unknown";
+        String address = serverAddress(context);
         RememberedServers vault = RememberedServers.load();
+        if (vault.remove(LEGACY_UNKNOWN)) {
+            // Before 2026-12-02 every server was filed under "unknown" (see serverAddress), so that
+            // entry mixes servers: drop it. A remembered login there just asks for the password once.
+            vault.save();
+        }
         RememberedServers.Entry entry = vault.get(address);
         String fingerprint = Rsa.fingerprint(payload.serverKey());
         boolean keyChanged = entry != null && entry.keyFingerprint != null && !entry.keyFingerprint.equals(fingerprint);
