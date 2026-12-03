@@ -143,6 +143,9 @@ public final class LoginScreen extends Screen {
                 throw new RuntimeException(e);
             }
         }, Util.backgroundExecutor()).whenComplete((ok, error) -> minecraft.execute(() -> {
+            if (minecraft.screen != this || !context.connection().isConnected()) {
+                return;
+            }
             if (error != null) {
                 sent = false;
                 submit.active = true;

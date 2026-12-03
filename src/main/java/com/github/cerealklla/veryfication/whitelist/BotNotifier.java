@@ -36,34 +36,31 @@ public final class BotNotifier {
             LOGGER.info("Veryfication: whitelist request from {} recorded; no whitelist-bot.json, so no Discord message.", request.name);
             return;
         }
-        String url;
-        String secret;
         try {
             JsonObject config = JsonParser.parseString(Files.readString(configFile, StandardCharsets.UTF_8)).getAsJsonObject();
-            url = config.get("url").getAsString();
-            secret = config.get("secret").getAsString();
+            String url = config.get("url").getAsString();
+            String secret = config.get("secret").getAsString();
+            JsonObject body = new JsonObject();
+            body.addProperty("name", request.name);
+            body.addProperty("uuid", request.uuid);
+            body.addProperty("address", request.address);
+            body.addProperty("requestedAt", request.requestedAt);
+            HttpRequest http = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/json")
+                    .header("X-Whitelist-Secret", secret)
+                    .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                    .build();
+            HTTP.sendAsync(http, HttpResponse.BodyHandlers.discarding()).whenComplete((response, error) -> {
+                if (error != null) {
+                    LOGGER.warn("Veryfication: couldn't reach the whitelist bot at {} ({}); request from {} is still listed in /veryfication requests.",
+                            url, error.toString(), request.name);
+                } else if (response.statusCode() / 100 != 2) {
+                    LOGGER.warn("Veryfication: whitelist bot answered {} for {}'s request.", response.statusCode(), request.name);
+                }
+            });
         } catch (Exception e) {
-            LOGGER.warn("Veryfication: couldn't read {}: {}", configFile, e.toString());
-            return;
+            LOGGER.warn("Veryfication: couldn't notify whitelist bot from {}: {}", configFile, e.toString());
         }
-        JsonObject body = new JsonObject();
-        body.addProperty("name", request.name);
-        body.addProperty("uuid", request.uuid);
-        body.addProperty("address", request.address);
-        body.addProperty("requestedAt", request.requestedAt);
-        HttpRequest http = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(10))
-                .header("Content-Type", "application/json")
-                .header("X-Whitelist-Secret", secret)
-                .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
-                .build();
-        HTTP.sendAsync(http, HttpResponse.BodyHandlers.discarding()).whenComplete((response, error) -> {
-            if (error != null) {
-                LOGGER.warn("Veryfication: couldn't reach the whitelist bot at {} ({}); request from {} is still listed in /veryfication requests.",
-                        url, error.toString(), request.name);
-            } else if (response.statusCode() / 100 != 2) {
-                LOGGER.warn("Veryfication: whitelist bot answered {} for {}'s request.", response.statusCode(), request.name);
-            }
-        });
     }
 }
