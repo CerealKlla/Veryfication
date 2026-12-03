@@ -145,6 +145,10 @@ public final class LoginTask implements ICustomConfigurationTask {
         String password = new String(passwordBytes, StandardCharsets.UTF_8);
         Arrays.fill(passwordBytes, (byte) 0);
         Optional<AccountStore.Account> account = state.accounts.find(name);
+        if (account.isPresent() && !account.get().name.equals(name)) {
+            disconnectWrongCase(account.get().name);
+            return;
+        }
 
         if (payload.register()) {
             if (account.isPresent()) {
@@ -184,7 +188,12 @@ public final class LoginTask implements ICustomConfigurationTask {
             return result.withMojang(verifyMojang(state, mojangName, usedMojangId));
         }, Util.backgroundExecutor()).whenComplete((result, error) -> state.server.execute(() -> {
             busy = false;
-            if (done || !listener.getConnection().isConnected()) {
+            if (done) {
+                return;
+            }
+            if (!listener.getConnection().isConnected()) {
+                done = true;
+                cleanup();
                 return;
             }
             if (error != null) {
@@ -201,9 +210,26 @@ public final class LoginTask implements ICustomConfigurationTask {
                 return;
             }
             long now = System.currentTimeMillis();
-            if (payload.register() && !state.accounts.create(name, result.salt, result.hash, Passwords.ITERATIONS, now)) {
-                challenge(state, "That name was just registered by someone else.", false);
-                return;
+            if (payload.register()) {
+                if (!state.accounts.create(name, result.salt, result.hash, Passwords.ITERATIONS, now)) {
+                    Optional<AccountStore.Account> existing = state.accounts.find(name);
+                    if (existing.isPresent() && !existing.get().name.equals(name)) {
+                        disconnectWrongCase(existing.get().name);
+                    } else {
+                        challenge(state, "That name was just registered by someone else.", false);
+                    }
+                    return;
+                }
+            } else {
+                Optional<AccountStore.Account> current = state.accounts.find(name);
+                if (current.isEmpty()) {
+                    challenge(state, "That name isn't registered yet. Choose a password to register it.", false);
+                    return;
+                }
+                if (!current.get().name.equals(name)) {
+                    disconnectWrongCase(current.get().name);
+                    return;
+                }
             }
             if (tokenHash != null) {
                 state.accounts.addDevice(name, tokenHash, now);
@@ -285,6 +311,13 @@ public final class LoginTask implements ICustomConfigurationTask {
             return;
         }
         listener.finishCurrentTask(TYPE);
+    }
+
+    private void disconnectWrongCase(String registeredName) {
+        done = true;
+        cleanup();
+        listener.disconnect(Component.literal("The name \"" + registeredName
+                + "\" is registered with exactly that capitalisation. Join as " + registeredName + "."));
     }
 
     private void disconnectLocked(VeryficationServer state) {
