@@ -80,7 +80,7 @@ public final class LaunchyrAccounts {
         if (registrations.lockedFor(ip, ip, now) > 0) {
             return Result.fail(429, "Too many new accounts from your connection. Try again in a few minutes.");
         }
-        Opened opened = open(nonce, sealedPassword, sealedToken, now);
+        Opened opened = open(nonce, sealedPassword, sealedToken, true, now);
         if (opened == null) {
             return Result.fail(400, "That request expired. Please try again.");
         }
@@ -116,7 +116,7 @@ public final class LaunchyrAccounts {
         if (guard.lockedFor(nameKey, ip, now) > 0) {
             return locked();
         }
-        Opened opened = open(nonce, sealedPassword, sealedToken, now);
+        Opened opened = open(nonce, sealedPassword, sealedToken, true, now);
         if (opened == null) {
             return Result.fail(400, "That request expired. Please try again.");
         }
@@ -149,7 +149,7 @@ public final class LaunchyrAccounts {
         if (guard.lockedFor(nameKey, ip, now) > 0) {
             return locked();
         }
-        Opened opened = open(nonce, sealedOldToken, sealedNewToken, now);
+        Opened opened = open(nonce, sealedOldToken, sealedNewToken, true, now);
         if (opened == null) {
             return Result.fail(400, "That request expired. Please try again.");
         }
@@ -170,7 +170,7 @@ public final class LaunchyrAccounts {
 
     /** Signing out on one computer: forgets that computer's device token. */
     public Result logout(String name, byte[] nonce, byte[] sealedToken, long now) {
-        Opened opened = name == null ? null : open(nonce, sealedToken, null, now);
+        Opened opened = name == null ? null : open(nonce, sealedToken, null, false, now);
         if (opened == null) {
             return Result.fail(400, "That request expired. Please try again.");
         }
@@ -206,22 +206,28 @@ public final class LaunchyrAccounts {
      * Uses up {@code nonce} (whatever happens next) and opens the sealed values with it. Null if the
      * nonce is unknown or expired or a blob doesn't open; {@code second} may be absent (null blob).
      */
-    private Opened open(byte[] nonce, byte[] first, byte[] second, long now) {
-        if (nonce == null || first == null) {
+    private Opened open(byte[] nonce, byte[] first, byte[] second, boolean requireSecond, long now) {
+        if (nonce == null || first == null || (requireSecond && second == null)) {
             return null;
         }
         Long expiry = nonces.remove(B64.encodeToString(nonce));
         if (expiry == null || expiry <= now) {
             return null;
         }
+        byte[] a = null;
         try {
-            byte[] a = Rsa.open(keys.privateKey(), nonce, first);
+            a = Rsa.open(keys.privateKey(), nonce, first);
             byte[] b = second == null ? null : Rsa.open(keys.privateKey(), nonce, second);
             if (b != null && b.length != TOKEN_BYTES) {
+                Arrays.fill(a, (byte) 0);
+                Arrays.fill(b, (byte) 0);
                 return null;
             }
             return new Opened(a, b);
         } catch (GeneralSecurityException e) {
+            if (a != null) {
+                Arrays.fill(a, (byte) 0);
+            }
             return null;
         }
     }
