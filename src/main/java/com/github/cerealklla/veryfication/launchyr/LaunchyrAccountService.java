@@ -5,6 +5,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Base64;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,6 +31,8 @@ import com.sun.net.httpserver.HttpServer;
  * POST /launchyr/v1/login     {"name","nonce","password": sealed,"token": sealed}  -> {"name"}
  * POST /launchyr/v1/resume    {"name","nonce","token": sealed old,"newToken": sealed new} -> {"name"}
  * POST /launchyr/v1/logout    {"name","nonce","token": sealed}                     -> {"name"}
+ * GET  /launchyr/v1/pack     -> {"manifest": b64 JSON, "signature": b64 Ed25519, "key": b64 X.509}  (see {@link LaunchyrPack})
+ * GET  /launchyr/v1/pack/file/<sha256> -> the file's bytes (only files in the pack list)
  * errors: 4xx {"error": player-facing message}
  * </pre>
  * "sealed" = base64 of {@code Rsa.seal(serverKey, nonce, value)}.
@@ -54,21 +58,22 @@ public final class LaunchyrAccountService {
     }
 
     /** Starts the service, or returns null (and logs why) if it is turned off or the port is taken. */
-    public static LaunchyrAccountService start(LaunchyrAccounts accounts, int port) {
+    public static LaunchyrAccountService start(LaunchyrAccounts accounts, LaunchyrPack pack, int port) {
         if (port <= 0) {
             LOGGER.info("Launchyr account service turned off (veryfication.launchyrPort={}).", port);
             return null;
         }
         try {
             HttpServer http = HttpServer.create(new InetSocketAddress(port), 32);
-            // Two workers: password hashing is deliberately slow, and this must never crowd the game.
-            ExecutorService workers = Executors.newFixedThreadPool(2, r -> {
+            // Few workers: password hashing is deliberately slow, and this must never crowd the game. Three, so
+            // pack downloads (several MB each) don't hold up logins.
+            ExecutorService workers = Executors.newFixedThreadPool(3, r -> {
                 Thread thread = new Thread(r, "Veryfication Launchyr accounts");
                 thread.setDaemon(true);
                 return thread;
             });
             http.setExecutor(workers);
-            http.createContext("/launchyr/v1/", exchange -> handle(accounts, exchange));
+            http.createContext("/launchyr/v1/", exchange -> handle(accounts, pack, exchange));
             http.start();
             LOGGER.info("Launchyr account service listening on port {}.", port);
             return new LaunchyrAccountService(http, workers);
@@ -83,7 +88,7 @@ public final class LaunchyrAccountService {
         workers.shutdownNow();
     }
 
-    private static void handle(LaunchyrAccounts accounts, HttpExchange exchange) throws IOException {
+    private static void handle(LaunchyrAccounts accounts, LaunchyrPack pack, HttpExchange exchange) throws IOException {
         try (exchange) {
             String path = exchange.getRequestURI().getPath();
             String action = path.substring("/launchyr/v1/".length());
@@ -95,6 +100,10 @@ public final class LaunchyrAccountService {
                 out.addProperty("key", B64.encodeToString(challenge.publicKey()));
                 out.addProperty("nonce", B64.encodeToString(challenge.nonce()));
                 send(exchange, 200, out);
+                return;
+            }
+            if ((action.equals("pack") || action.startsWith("pack/file/")) && exchange.getRequestMethod().equals("GET")) {
+                servePack(pack, action, exchange);
                 return;
             }
             if (!exchange.getRequestMethod().equals("POST")) {
@@ -126,6 +135,31 @@ public final class LaunchyrAccountService {
             }
         } catch (RuntimeException e) {
             LOGGER.warn("Launchyr account request failed", e);
+        }
+    }
+
+    private static void servePack(LaunchyrPack pack, String action, HttpExchange exchange) throws IOException {
+        if (pack == null) {
+            send(exchange, 503, error("This server couldn't build its pack list; see its log."));
+            return;
+        }
+        if (action.equals("pack")) {
+            JsonObject out = new JsonObject();
+            out.addProperty("manifest", B64.encodeToString(pack.manifest()));
+            out.addProperty("signature", B64.encodeToString(pack.signature()));
+            out.addProperty("key", B64.encodeToString(pack.publicKey()));
+            send(exchange, 200, out);
+            return;
+        }
+        Path file = pack.file(action.substring("pack/file/".length()));
+        if (file == null || !Files.isRegularFile(file)) {
+            send(exchange, 404, error("Not in the pack."));
+            return;
+        }
+        exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
+        exchange.sendResponseHeaders(200, Files.size(file));
+        try (OutputStream out = exchange.getResponseBody()) {
+            Files.copy(file, out);
         }
     }
 

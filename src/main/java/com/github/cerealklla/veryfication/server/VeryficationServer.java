@@ -8,9 +8,11 @@ import org.slf4j.Logger;
 
 import com.github.cerealklla.veryfication.launchyr.LaunchyrAccountService;
 import com.github.cerealklla.veryfication.launchyr.LaunchyrAccounts;
+import com.github.cerealklla.veryfication.launchyr.LaunchyrPack;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.server.MinecraftServer;
+import net.neoforged.fml.ModList;
 
 /**
  * The mod's server-side state, created at server start <b>only</b> when the server is a dedicated
@@ -105,6 +107,7 @@ public final class VeryficationServer {
         loaded = state;
         launchyrService = LaunchyrAccountService.start(
                 new LaunchyrAccounts(accounts, keys, state.guard, state::saveQuietly),
+                buildPack(server, dir),
                 LaunchyrAccountService.portFor(server.getPort()));
         if (!shouldBeActive(server)) {
             LOGGER.info("Veryfication in-game login inactive: the server uses Mojang authentication (online-mode=true).");
@@ -112,6 +115,22 @@ public final class VeryficationServer {
         }
         instance = state;
         LOGGER.info("Veryfication active (online-mode=false): {} registered account(s).", accounts.all().size());
+    }
+
+    /** The signed pack list Launchyr installs from; null (logged) if it couldn't be built. */
+    private static LaunchyrPack buildPack(MinecraftServer server, Path dir) {
+        try {
+            LaunchyrPack pack = LaunchyrPack.build(server.getServerDirectory(), dir, modVersion("minecraft"), modVersion("neoforge"));
+            LOGGER.info("Launchyr pack: {} file(s), signed.", pack.size());
+            return pack;
+        } catch (Exception e) {
+            LOGGER.error("Veryfication couldn't build the Launchyr pack list; Launchyr can't install the pack from this server.", e);
+            return null;
+        }
+    }
+
+    private static String modVersion(String modId) {
+        return ModList.get().getModContainerById(modId).orElseThrow().getModInfo().getVersion().toString();
     }
 
     public static synchronized void stop() {
