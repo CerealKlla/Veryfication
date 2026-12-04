@@ -38,7 +38,7 @@ import com.google.gson.JsonObject;
  * Keep the two in step while AutoModpack still serves Prism players.
  *
  * <pre>
- * manifest = {"format":1, "minecraft":"26.1.2", "neoforge":"26.1.2.109", "created":"...",
+ * manifest = {"format":1, "minecraft":"26.1.2", "neoforge":"26.1.2.109", "created":"...", "transferKey": b64,
  *             "files":[{"path":"mods/x.jar", "sha256":"...", "size":123}]}
  * </pre>
  */
@@ -50,8 +50,10 @@ public final class LaunchyrPack {
     private final byte[] signature;
     private final byte[] publicKey;
     private final Map<String, Path> bySha256;
+    private final byte[] transferKey;
 
-    private LaunchyrPack(byte[] manifest, byte[] signature, byte[] publicKey, Map<String, Path> bySha256) {
+    private LaunchyrPack(byte[] manifest, byte[] signature, byte[] publicKey, Map<String, Path> bySha256, byte[] transferKey) {
+        this.transferKey = transferKey;
         this.manifest = manifest;
         this.signature = signature;
         this.publicKey = publicKey;
@@ -75,6 +77,21 @@ public final class LaunchyrPack {
     /** The pack file with this SHA-256 (lower-case hex), or null: only listed files are ever served. */
     public Path file(String sha256) {
         return bySha256.get(sha256.toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Scrambles (or unscrambles: CTR is symmetric) a pack file for the trip to Launchyr: AES-128-CTR with
+     * this start's random {@code transferKey} (in the signed list) and the first 16 bytes of the file's
+     * SHA-256 as counter start. Not for secrecy -- the key is public -- but so nothing on the way can
+     * recognise the files: plain-HTTP jar downloads through the server's router were cut ~100 KB short
+     * every time (2026-12-03), while scrambled bytes pass. Launchyr still checks the unscrambled SHA-256.
+     */
+    public javax.crypto.Cipher transferCipher(String sha256) throws GeneralSecurityException {
+        javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/CTR/NoPadding");
+        byte[] iv = java.util.Arrays.copyOf(HexFormat.of().parseHex(sha256), 16);
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, new javax.crypto.spec.SecretKeySpec(transferKey, "AES"),
+                new javax.crypto.spec.IvParameterSpec(iv));
+        return cipher;
     }
 
     public int size() {
@@ -102,12 +119,15 @@ public final class LaunchyrPack {
         json.addProperty("minecraft", minecraftVersion);
         json.addProperty("neoforge", neoForgeVersion);
         json.addProperty("created", Instant.now().toString());
+        byte[] transferKey = new byte[16];
+        new java.security.SecureRandom().nextBytes(transferKey);
+        json.addProperty("transferKey", java.util.Base64.getEncoder().encodeToString(transferKey));
         json.add("files", files);
         byte[] manifest = json.toString().getBytes(StandardCharsets.UTF_8);
         Signature sign = Signature.getInstance("Ed25519");
         sign.initSign(key.getPrivate());
         sign.update(manifest);
-        return new LaunchyrPack(manifest, sign.sign(), key.getPublic().getEncoded(), Map.copyOf(bySha256));
+        return new LaunchyrPack(manifest, sign.sign(), key.getPublic().getEncoded(), Map.copyOf(bySha256), transferKey);
     }
 
     /** The files to ship, sorted by path. */

@@ -32,7 +32,7 @@ import com.sun.net.httpserver.HttpServer;
  * POST /launchyr/v1/resume    {"name","nonce","token": sealed old,"newToken": sealed new} -> {"name"}
  * POST /launchyr/v1/logout    {"name","nonce","token": sealed}                     -> {"name"}
  * GET  /launchyr/v1/pack     -> {"manifest": b64 JSON, "signature": b64 Ed25519, "key": b64 X.509}  (see {@link LaunchyrPack})
- * GET  /launchyr/v1/pack/file/<sha256> -> the file's bytes (only files in the pack list)
+ * GET  /launchyr/v1/pack/file/<sha256> -> the file's bytes, scrambled with LaunchyrPack#transferCipher (only files in the pack list)
  * errors: 4xx {"error": player-facing message}
  * </pre>
  * "sealed" = base64 of {@code Rsa.seal(serverKey, nonce, value)}.
@@ -151,15 +151,19 @@ public final class LaunchyrAccountService {
             send(exchange, 200, out);
             return;
         }
-        Path file = pack.file(action.substring("pack/file/".length()));
+        String sha256 = action.substring("pack/file/".length());
+        Path file = pack.file(sha256);
         if (file == null || !Files.isRegularFile(file)) {
             send(exchange, 404, error("Not in the pack."));
             return;
         }
         exchange.getResponseHeaders().set("Content-Type", "application/octet-stream");
         exchange.sendResponseHeaders(200, Files.size(file));
-        try (OutputStream out = exchange.getResponseBody()) {
+        // Sent scrambled (see LaunchyrPack#transferCipher): same length, so Content-Length still holds.
+        try (OutputStream out = new javax.crypto.CipherOutputStream(exchange.getResponseBody(), pack.transferCipher(sha256))) {
             Files.copy(file, out);
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IOException(e);
         }
     }
 

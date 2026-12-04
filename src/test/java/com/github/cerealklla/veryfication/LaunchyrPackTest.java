@@ -57,6 +57,13 @@ class LaunchyrPackTest {
         assertNotNull(pack.file(sha));
         assertNull(pack.file("00".repeat(32)), "only listed files are served");
 
+        // Transfers are scrambled with the key in the signed list; CTR again gives the file back.
+        byte[] plain = Files.readAllBytes(pack.file(sha));
+        byte[] scrambled = pack.transferCipher(sha).doFinal(plain);
+        assertTrue(!java.util.Arrays.equals(plain, scrambled));
+        assertTrue(json.has("transferKey"));
+        assertArrayEquals(plain, pack.transferCipher(sha).doFinal(scrambled));
+
         // Same key on the next start.
         LaunchyrPack again = LaunchyrPack.build(server, server.resolve("veryfication"), "26.1.2", "26.1.2.109");
         assertArrayEquals(pack.publicKey(), again.publicKey());
