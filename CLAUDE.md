@@ -34,10 +34,10 @@ Before searching source for architecture, design intent, or "why does this work 
   `<server>/veryfication/accounts.json` (PBKDF2 hashes, device-token hashes, optional Mojang link).
 - Client: `client.LoginScreen`, plus the encrypted `~/.veryfication/remembered.dat` (outside the game
   folder on purpose: AutoModpack manages the game folder).
-- Admin: `/veryfication list|info|reset|forget <name>`.
+- Admin: `/veryfication list|info|reset|forget <name>`; whitelist: `whitelist|unwhitelist|block|unblock <name>`,
+  `requests` (requests also come to the admins' Discord channel, see `context/classes/whitelist.md`).
 
 ## Status
 
-Built 2026-12-02. Unit tests (crypto, storage, attempt limits) pass; a Dev Server boot confirms it
-activates with `online-mode=false`. **The login flow itself has not been tried with a real client
-yet.** Production runs `online-mode=true`, so the mod is inactive there.
+Built 2026-12-02; live on Production (offline mode since 2026-12-02) with the Launchyr account
+service, pack check, one-time pass and Discord whitelist requests. Pending work: `context/decisions.md`.

@@ -13,17 +13,32 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
 /**
- * Whitelist requests waiting for the admin, and names the admin blocked for good
+ * Whitelist requests waiting for an admin, and names an admin blocked for good
  * ({@code <server>/veryfication/whitelist-requests.json}). Names are exact (offline ids depend on
  * capitals); lookups compare exactly. All methods are synchronized.
+ *
+ * <p>A request expires after {@link #TTL_MS}: its answer link stops working, and the player's next
+ * join makes a fresh request (and a fresh Discord message). At most {@link #MAX_PENDING} wait at once,
+ * so someone registering many names can't flood the admin channel.
  */
 public final class WhitelistRequests {
+
+    public static final long TTL_MS = 3L * 24 * 60 * 60 * 1000;
+    public static final int MAX_PENDING = 25;
 
     public static final class Request {
         public String name;
         public String uuid;
         public String address;
         public long requestedAt;
+        /** SHA-256 (hex) of the secret in the answer link; the link itself is never stored. */
+        public String answerHash;
+        /** The Discord message announcing it, so it can be updated once answered; null if not posted. */
+        public String messageId;
+
+        public boolean expired(long now) {
+            return now - requestedAt > TTL_MS;
+        }
     }
 
     public static final class Blocked {
@@ -31,6 +46,9 @@ public final class WhitelistRequests {
         public String uuid;
         public long blockedAt;
     }
+
+    /** Result of {@link #addPending}. */
+    public enum Added { NEW, WAITING, FULL }
 
     private static final class Data {
         List<Request> pending = new ArrayList<>();
@@ -72,27 +90,45 @@ public final class WhitelistRequests {
         return data.pending.stream().filter(r -> r.name.equals(name)).findFirst();
     }
 
-    /** Adds a pending request; returns it, or empty if one was already waiting for this name. */
-    public synchronized Optional<Request> addPending(String name, String uuid, String address, long now) {
-        if (pending(name).isPresent()) {
-            return Optional.empty();
+    /** The unexpired request whose answer link hashes to {@code answerHash}. */
+    public synchronized Optional<Request> byAnswerHash(String answerHash, long now) {
+        return data.pending.stream()
+                .filter(r -> answerHash.equals(r.answerHash) && !r.expired(now))
+                .findFirst();
+    }
+
+    /**
+     * Adds a pending request, replacing an expired one for the same name. WAITING if an unexpired one
+     * already exists, FULL if {@link #MAX_PENDING} unexpired requests are waiting; only NEW adds.
+     */
+    public synchronized Added addPending(Request request, long now) {
+        Optional<Request> existing = pending(request.name);
+        if (existing.isPresent() && !existing.get().expired(now)) {
+            return Added.WAITING;
         }
-        Request request = new Request();
-        request.name = name;
-        request.uuid = uuid;
-        request.address = address;
+        existing.ifPresent(data.pending::remove);
+        if (data.pending.stream().filter(r -> !r.expired(now)).count() >= MAX_PENDING) {
+            return Added.FULL;
+        }
         request.requestedAt = now;
         data.pending.add(request);
-        return Optional.of(request);
+        return Added.NEW;
     }
 
-    public synchronized boolean removePending(String name) {
-        return data.pending.removeIf(r -> r.name.equals(name));
+    public synchronized void setMessageId(String name, long requestedAt, String messageId) {
+        data.pending.stream().filter(r -> r.name.equals(name) && r.requestedAt == requestedAt)
+                .findFirst().ifPresent(r -> r.messageId = messageId);
     }
 
-    /** Blocks the name for good and drops its pending request. Returns false if already blocked. */
+    /** Removes and returns the name's pending request, if any. */
+    public synchronized Optional<Request> removePending(String name) {
+        Optional<Request> found = pending(name);
+        found.ifPresent(data.pending::remove);
+        return found;
+    }
+
+    /** Blocks the name for good. Returns false if already blocked. Pending requests: see {@link #removePending}. */
     public synchronized boolean block(String name, String uuid, long now) {
-        removePending(name);
         if (isBlocked(name)) {
             return false;
         }

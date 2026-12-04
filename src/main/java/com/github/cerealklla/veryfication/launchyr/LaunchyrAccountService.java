@@ -84,6 +84,15 @@ public final class LaunchyrAccountService {
         }
     }
 
+    /**
+     * Serves another part of Veryfication on this public port, under its own path, apart from the
+     * Launchyr protocol (used by the whitelist answer page, {@code whitelist.WhitelistPage}). Shares the
+     * same few workers, so handlers must be quick and catch their own exceptions.
+     */
+    public void addContext(String path, com.sun.net.httpserver.HttpHandler handler) {
+        http.createContext(path, handler);
+    }
+
     public void stop() {
         http.stop(0);
         workers.shutdownNow();

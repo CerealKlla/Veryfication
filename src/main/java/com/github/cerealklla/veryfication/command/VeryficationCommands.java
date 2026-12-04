@@ -35,11 +35,14 @@ public final class VeryficationCommands {
                 .then(Commands.literal("forget")
                         .then(Commands.argument("name", StringArgumentType.word())
                                 .executes(ctx -> forget(ctx.getSource(), StringArgumentType.getString(ctx, "name")))))
-                // Whitelist requests (design-document.md "Whitelist requests by Discord"); the Discord
-                // bot runs whitelist / block over RCON when the admin presses Accept / Deny.
+                // Whitelist requests (design-document.md "Whitelist requests by Discord"); also answered
+                // from the Discord message's links (whitelist.WhitelistPage).
                 .then(Commands.literal("whitelist")
                         .then(Commands.argument("name", StringArgumentType.word())
                                 .executes(ctx -> whitelist(ctx.getSource(), StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("unwhitelist")
+                        .then(Commands.argument("name", StringArgumentType.word())
+                                .executes(ctx -> unwhitelist(ctx.getSource(), StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("block")
                         .then(Commands.argument("name", StringArgumentType.word())
                                 .executes(ctx -> block(ctx.getSource(), StringArgumentType.getString(ctx, "name")))))
@@ -50,7 +53,7 @@ public final class VeryficationCommands {
     }
 
     private static int whitelist(CommandSourceStack source, String name) {
-        var outcome = com.github.cerealklla.veryfication.whitelist.WhitelistGate.approve(source.getServer(), name);
+        var outcome = com.github.cerealklla.veryfication.whitelist.WhitelistGate.approve(source.getServer(), name, source.getTextName());
         switch (outcome) {
             case ADDED -> source.sendSuccess(() -> Component.literal("Whitelisted " + name + "."), true);
             case ALREADY -> source.sendSuccess(() -> Component.literal(name + " is already whitelisted."), false);
@@ -62,8 +65,18 @@ public final class VeryficationCommands {
                 || outcome == com.github.cerealklla.veryfication.whitelist.WhitelistGate.Outcome.ALREADY ? 1 : 0;
     }
 
+    private static int unwhitelist(CommandSourceStack source, String name) {
+        int removed = com.github.cerealklla.veryfication.whitelist.WhitelistGate.unwhitelist(source.getServer(), name);
+        if (removed == 0) {
+            source.sendFailure(Component.literal(name + " isn't on the whitelist (capitals matter)."));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Removed " + name + " from the whitelist."), true);
+        return 1;
+    }
+
     private static int block(CommandSourceStack source, String name) {
-        boolean changed = com.github.cerealklla.veryfication.whitelist.WhitelistGate.block(source.getServer(), name);
+        boolean changed = com.github.cerealklla.veryfication.whitelist.WhitelistGate.block(source.getServer(), name, source.getTextName());
         source.sendSuccess(() -> Component.literal(changed ? "Blocked " + name + " from whitelist requests."
                 : name + " was already blocked."), true);
         return 1;

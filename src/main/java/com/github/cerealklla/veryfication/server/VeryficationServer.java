@@ -111,6 +111,11 @@ public final class VeryficationServer {
                 new LaunchyrAccounts(accounts, keys, state.guard, state.passes, state::saveQuietly),
                 pack = buildPack(server, dir),
                 LaunchyrAccountService.portFor(server.getPort()));
+        if (launchyrService != null) {
+            // The Accept / Deny links in the whitelist-request Discord message open this page.
+            launchyrService.addContext(com.github.cerealklla.veryfication.whitelist.WhitelistPage.PATH,
+                    new com.github.cerealklla.veryfication.whitelist.WhitelistPage(server));
+        }
         if (!shouldBeActive(server)) {
             LOGGER.info("Veryfication in-game login inactive: the server uses Mojang authentication (online-mode=true).");
             return;
