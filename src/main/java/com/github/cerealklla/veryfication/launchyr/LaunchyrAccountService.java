@@ -31,6 +31,7 @@ import com.sun.net.httpserver.HttpServer;
  * POST /launchyr/v1/login     {"name","nonce","password": sealed,"token": sealed}  -> {"name"}
  * POST /launchyr/v1/resume    {"name","nonce","token": sealed old,"newToken": sealed new} -> {"name"}
  * POST /launchyr/v1/logout    {"name","nonce","token": sealed}                     -> {"name"}
+ * POST /launchyr/v1/pass      {"name","nonce","token": sealed old,"newToken": sealed new,"pass": sealed 32 bytes} -> {"name"}
  * GET  /launchyr/v1/pack     -> {"manifest": b64 JSON, "signature": b64 Ed25519, "key": b64 X.509}  (see {@link LaunchyrPack})
  * GET  /launchyr/v1/pack/file/<sha256> -> the file's bytes, scrambled with LaunchyrPack#transferCipher (only files in the pack list)
  * errors: 4xx {"error": player-facing message}
@@ -121,6 +122,7 @@ public final class LaunchyrAccountService {
                 case "register" -> accounts.register(name, nonce, bytes(in, "password"), bytes(in, "token"), ip, now);
                 case "login" -> accounts.login(name, nonce, bytes(in, "password"), bytes(in, "token"), ip, now);
                 case "resume" -> accounts.resume(name, nonce, bytes(in, "token"), bytes(in, "newToken"), ip, now);
+                case "pass" -> accounts.pass(name, nonce, bytes(in, "token"), bytes(in, "newToken"), bytes(in, "pass"), ip, now);
                 case "logout" -> accounts.logout(name, nonce, bytes(in, "token"), now);
                 default -> null;
             };

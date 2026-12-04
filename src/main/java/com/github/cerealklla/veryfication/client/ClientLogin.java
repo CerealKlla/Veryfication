@@ -11,6 +11,7 @@ import com.github.cerealklla.veryfication.crypto.Passwords;
 import com.github.cerealklla.veryfication.crypto.Rsa;
 import com.github.cerealklla.veryfication.net.ChallengePayload;
 import com.github.cerealklla.veryfication.net.RememberedLoginPayload;
+import com.github.cerealklla.veryfication.net.PassLoginPayload;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.Minecraft;
@@ -65,6 +66,21 @@ public final class ClientLogin {
         String fingerprint = Rsa.fingerprint(payload.serverKey());
         boolean keyChanged = entry != null && entry.keyFingerprint != null && !entry.keyFingerprint.equals(fingerprint);
 
+        // Started by Launchyr, which signed the player in: use its one-time pass (first challenge only).
+        if (payload.allowRemembered() && payload.registered()) {
+            var pass = LaunchyrPass.take(minecraft.gameDirectory.toPath(), address, payload.accountName(), fingerprint,
+                    System.currentTimeMillis());
+            if (pass.isPresent()) {
+                try {
+                    byte[] blob = Rsa.seal(Rsa.publicKey(payload.serverKey()), payload.nonce(), pass.get());
+                    java.util.Arrays.fill(pass.get(), (byte) 0);
+                    context.reply(new PassLoginPayload(blob));
+                    return;
+                } catch (Exception e) {
+                    LOGGER.warn("Veryfication: Launchyr sign-in failed locally ({}); asking for the password", e.toString());
+                }
+            }
+        }
         if (!payload.allowRemembered() && entry != null && entry.token != null) {
             entry.token = null;
             vault.save();

@@ -53,8 +53,10 @@ public final class LaunchyrAccounts {
     private final AttemptGuard registrations = new AttemptGuard();
     private final Map<String, Long> nonces = new ConcurrentHashMap<>();
     private final Runnable save;
+    private final LaunchyrPasses passes;
 
-    public LaunchyrAccounts(AccountStore accounts, ServerKeys keys, AttemptGuard guard, Runnable save) {
+    public LaunchyrAccounts(AccountStore accounts, ServerKeys keys, AttemptGuard guard, LaunchyrPasses passes, Runnable save) {
+        this.passes = passes;
         this.accounts = accounts;
         this.keys = keys;
         this.guard = guard;
@@ -165,6 +167,36 @@ public final class LaunchyrAccounts {
             return Result.ok(account.get().name);
         } finally {
             opened.wipe();
+        }
+    }
+
+    /**
+     * A saved login asking for a one-time game pass: like {@link #resume} (the device token rotates),
+     * plus a pass Launchyr made itself, sealed with the same nonce, which the game then uses once
+     * instead of the in-game password ({@link LaunchyrPasses}).
+     */
+    public Result pass(String name, byte[] nonce, byte[] sealedOldToken, byte[] sealedNewToken, byte[] sealedPass,
+                       String ip, long now) {
+        if (sealedPass == null) {
+            return Result.fail(400, "Bad request.");
+        }
+        byte[] pass;
+        try {
+            pass = nonce == null ? null : Rsa.open(keys.privateKey(), nonce, sealedPass);
+        } catch (GeneralSecurityException e) {
+            pass = null;
+        }
+        if (pass == null || pass.length != LaunchyrPasses.PASS_BYTES) {
+            return Result.fail(400, "That request expired. Please try again.");
+        }
+        try {
+            Result result = resume(name, nonce, sealedOldToken, sealedNewToken, ip, now);
+            if (result.error() == null) {
+                passes.issue(AccountStore.key(result.name()), pass, now);
+            }
+            return result;
+        } finally {
+            Arrays.fill(pass, (byte) 0);
         }
     }
 

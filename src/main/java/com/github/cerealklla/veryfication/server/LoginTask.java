@@ -21,6 +21,7 @@ import com.github.cerealklla.veryfication.crypto.Rsa;
 import com.github.cerealklla.veryfication.net.ChallengePayload;
 import com.github.cerealklla.veryfication.net.CredentialsPayload;
 import com.github.cerealklla.veryfication.net.RememberedLoginPayload;
+import com.github.cerealklla.veryfication.net.PassLoginPayload;
 import com.mojang.authlib.yggdrasil.ProfileResult;
 import com.mojang.logging.LogUtils;
 
@@ -120,6 +121,46 @@ public final class LoginTask implements ICustomConfigurationTask {
         if (task != null) {
             task.onRemembered(payload);
         }
+    }
+
+    public static void handlePass(PassLoginPayload payload, IPayloadContext context) {
+        LoginTask task = ACTIVE.get(context.listener());
+        if (task != null) {
+            task.onPass(payload);
+        }
+    }
+
+    /** The one-time pass Launchyr handed the game (it signed the player in there). */
+    private void onPass(PassLoginPayload payload) {
+        VeryficationServer state = VeryficationServer.get();
+        if (state == null || busy || done || nonce == null) {
+            return;
+        }
+        byte[] usedNonce = nonce;
+        nonce = null;
+        byte[] pass;
+        try {
+            pass = Rsa.open(state.keys.privateKey(), usedNonce, payload.blob());
+        } catch (Exception e) {
+            pass = null;
+        }
+        long now = System.currentTimeMillis();
+        boolean ok = pass != null && state.passes.consume(nameKey, pass, now);
+        if (pass != null) {
+            Arrays.fill(pass, (byte) 0);
+        }
+        if (ok) {
+            succeed(state, "logged in through Launchyr");
+            return;
+        }
+        // Expired (slow start, server restarted) or not this account's: ask for the password. Counts as a
+        // failure, like a bad remembered token, so passes can't be guessed.
+        int left = state.guard.fail(nameKey, ipKey, now);
+        if (left == 0) {
+            disconnectLocked(state);
+            return;
+        }
+        challenge(state, "Launchyr's sign-in had expired. Please log in with your password.", false);
     }
 
     private void onCredentials(CredentialsPayload payload) {

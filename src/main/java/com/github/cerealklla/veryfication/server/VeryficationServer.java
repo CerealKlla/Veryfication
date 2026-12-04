@@ -35,6 +35,8 @@ public final class VeryficationServer {
     public final AccountStore accounts;
     public final ServerKeys keys;
     public final AttemptGuard guard;
+    /** One-time Launchyr passes (in memory). */
+    public final com.github.cerealklla.veryfication.launchyr.LaunchyrPasses passes = new com.github.cerealklla.veryfication.launchyr.LaunchyrPasses();
 
     private VeryficationServer(MinecraftServer server, AccountStore accounts, ServerKeys keys, AttemptGuard guard) {
         this.server = server;
@@ -106,7 +108,7 @@ public final class VeryficationServer {
         VeryficationServer state = new VeryficationServer(server, accounts, keys, new AttemptGuard());
         loaded = state;
         launchyrService = LaunchyrAccountService.start(
-                new LaunchyrAccounts(accounts, keys, state.guard, state::saveQuietly),
+                new LaunchyrAccounts(accounts, keys, state.guard, state.passes, state::saveQuietly),
                 pack = buildPack(server, dir),
                 LaunchyrAccountService.portFor(server.getPort()));
         if (!shouldBeActive(server)) {
