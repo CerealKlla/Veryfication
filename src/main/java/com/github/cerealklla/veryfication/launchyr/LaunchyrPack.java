@@ -94,6 +94,21 @@ public final class LaunchyrPack {
         return cipher;
     }
 
+    /**
+     * The pack's mod jars, SHA-256 -> file name: what the join check ({@code PackCheckTask}) requires a
+     * client to be running.
+     */
+    public Map<String, String> requiredMods() {
+        Map<String, String> mods = new TreeMap<>();
+        bySha256.forEach((sha, path) -> {
+            if (path.getParent() != null && path.getParent().getFileName().toString().equals("mods")
+                    && path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".jar")) {
+                mods.put(sha, path.getFileName().toString());
+            }
+        });
+        return mods;
+    }
+
     public int size() {
         return bySha256.size();
     }

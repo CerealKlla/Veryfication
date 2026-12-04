@@ -3,6 +3,8 @@ package com.github.cerealklla.veryfication;
 import com.github.cerealklla.veryfication.client.ClientLogin;
 import com.github.cerealklla.veryfication.client.LoginScreen;
 import com.github.cerealklla.veryfication.net.ChallengePayload;
+import com.github.cerealklla.veryfication.net.PackCheckRequestPayload;
+import com.github.cerealklla.veryfication.client.ModHashes;
 
 import net.minecraft.client.Minecraft;
 import net.neoforged.api.distmarker.Dist;
@@ -24,6 +26,7 @@ public class VeryficationModClient {
     @SubscribeEvent
     static void onRegisterClientPayloads(RegisterClientPayloadHandlersEvent event) {
         event.register(ChallengePayload.TYPE, ClientLogin::onChallenge);
+        event.register(PackCheckRequestPayload.TYPE, ModHashes::onRequest);
     }
 
     /** Login accepted and the player is entering the world: drop the login screen if it's still up. */

@@ -6,6 +6,9 @@ import com.github.cerealklla.veryfication.command.VeryficationCommands;
 import com.github.cerealklla.veryfication.net.ChallengePayload;
 import com.github.cerealklla.veryfication.net.CredentialsPayload;
 import com.github.cerealklla.veryfication.net.RememberedLoginPayload;
+import com.github.cerealklla.veryfication.net.PackCheckRequestPayload;
+import com.github.cerealklla.veryfication.net.PackHashesPayload;
+import com.github.cerealklla.veryfication.server.PackCheckTask;
 import com.github.cerealklla.veryfication.server.LoginTask;
 import com.github.cerealklla.veryfication.server.VeryficationServer;
 import com.mojang.logging.LogUtils;
@@ -57,6 +60,8 @@ public class VeryficationMod {
         registrar.configurationToClient(ChallengePayload.TYPE, ChallengePayload.STREAM_CODEC);
         registrar.configurationToServer(CredentialsPayload.TYPE, CredentialsPayload.STREAM_CODEC, LoginTask::handleCredentials);
         registrar.configurationToServer(RememberedLoginPayload.TYPE, RememberedLoginPayload.STREAM_CODEC, LoginTask::handleRemembered);
+        registrar.configurationToClient(PackCheckRequestPayload.TYPE, PackCheckRequestPayload.STREAM_CODEC);
+        registrar.configurationToServer(PackHashesPayload.TYPE, PackHashesPayload.STREAM_CODEC, PackCheckTask::handleHashes);
     }
 
     private static void registerConfigurationTasks(RegisterConfigurationTasksEvent event) {
@@ -65,6 +70,10 @@ public class VeryficationMod {
             return;
         }
         VeryficationServer.ensureStarted(server);
+        // The pack check first: an outdated pack is told so before being asked for a password.
+        if (VeryficationServer.pack() != null && PackCheckTask.enabled()) {
+            event.register(new PackCheckTask(event.getListener(), VeryficationServer.pack().requiredMods()));
+        }
         if (VeryficationServer.get() != null || VeryficationServer.failedToStart()) {
             event.register(new LoginTask(event.getListener()));
         }

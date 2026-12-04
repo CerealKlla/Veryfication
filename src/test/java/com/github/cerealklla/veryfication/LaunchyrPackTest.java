@@ -64,6 +64,8 @@ class LaunchyrPackTest {
         assertTrue(json.has("transferKey"));
         assertArrayEquals(plain, pack.transferCipher(sha).doFinal(scrambled));
 
+        assertEquals(java.util.Map.of(sha, "kyt-0.1.0.jar"), pack.requiredMods(), "only mod jars are required at join");
+
         // Same key on the next start.
         LaunchyrPack again = LaunchyrPack.build(server, server.resolve("veryfication"), "26.1.2", "26.1.2.109");
         assertArrayEquals(pack.publicKey(), again.publicKey());

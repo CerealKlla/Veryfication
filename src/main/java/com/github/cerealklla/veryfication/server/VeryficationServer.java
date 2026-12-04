@@ -107,7 +107,7 @@ public final class VeryficationServer {
         loaded = state;
         launchyrService = LaunchyrAccountService.start(
                 new LaunchyrAccounts(accounts, keys, state.guard, state::saveQuietly),
-                buildPack(server, dir),
+                pack = buildPack(server, dir),
                 LaunchyrAccountService.portFor(server.getPort()));
         if (!shouldBeActive(server)) {
             LOGGER.info("Veryfication in-game login inactive: the server uses Mojang authentication (online-mode=true).");
@@ -115,6 +115,13 @@ public final class VeryficationServer {
         }
         instance = state;
         LOGGER.info("Veryfication active (online-mode=false): {} registered account(s).", accounts.all().size());
+    }
+
+    private static volatile LaunchyrPack pack;
+
+    /** This server's signed Launchyr pack, or null (not a dedicated server, or it couldn't be built). */
+    public static LaunchyrPack pack() {
+        return pack;
     }
 
     /** The signed pack list Launchyr installs from; null (logged) if it couldn't be built. */
@@ -134,6 +141,7 @@ public final class VeryficationServer {
     }
 
     public static synchronized void stop() {
+        pack = null;
         if (launchyrService != null) {
             launchyrService.stop();
             launchyrService = null;
